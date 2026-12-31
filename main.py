@@ -3,122 +3,125 @@ import numpy as np
 from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
 import matplotlib.pyplot as plt
-from sklearn.metrics import silhouette_score , davies_bouldin_score, calinski_harabasz_score
-data=pd.read_csv(r'E:\SYNTECXHUB\Task_3_Customer Segmentation\Mall_Customers.csv')
-print("Dataset loaded successfully.")
-#print(f"First 5 rows of the dataset:\n{data.head()}")
-#print(f"\nDataset information:\n{data.info()}")
-#print(f"\nDataset description:\n{data.describe()}")
-#print(f"\nDataset columns:\n{data.columns.tolist()}")
+from sklearn.metrics import silhouette_score, davies_bouldin_score, calinski_harabasz_score
+from pathlib import Path
 
-features = data[['Age', 'Annual Income (k$)', 'Spending Score (1-100)']]
-#print(f"\nDataset features:\n{features}")
+BASE_DIR = Path(__file__).resolve().parent
 
-#print(f"\nDataset shape:\n{data.shape}") # (200, 5)
+FEATURES = ['Age', 'Annual Income (k$)', 'Spending Score (1-100)']
 
-scaler = StandardScaler()
-x=scaler.fit_transform(features)
-print("Features standardized successfully.")
+N_CLUSTERS = 5
 
-# ELBOW Method to find the optimal number of clusters
-wcss = []
 
-for i in range(1,11):
-    kmeans = KMeans(n_clusters=i,
-                    init='k-means++',
-                    random_state=42)
+def load_data(path=BASE_DIR / "Mall_Customers.csv"):
+    data = pd.read_csv(path)
+    print("Dataset loaded successfully.")
 
-    kmeans.fit(x)
+    return data
 
-    wcss.append(kmeans.inertia_)
 
-# Plotting the Elbow Method graph
-#plt.figure(figsize=(8,5))
+def scale_features(data):
+    """Standardise the three features; the scaler is kept for the centroids."""
+    scaler = StandardScaler()
+    x = scaler.fit_transform(data[FEATURES])
+    print("Features standardized successfully.")
 
-#plt.plot(range(1,11), wcss, marker='o')
+    return scaler, x
 
-#plt.title('Elbow Method')
-#plt.xlabel('Number of Clusters')
-#plt.ylabel('WCSS')
 
-#plt.show()
+def elbow_inertias(x, max_k=10):
+    """WCSS for k = 1 to max_k: the numbers behind the elbow plot."""
+    wcss = []
 
-kmeans = KMeans(
-    n_clusters=5, 
-    init='k-means++', 
-    random_state=42
+    for i in range(1, max_k + 1):
+        kmeans = KMeans(n_clusters=i, init='k-means++', random_state=42)
+        kmeans.fit(x)
+        wcss.append(kmeans.inertia_)
+
+    return wcss
+
+
+def fit_clusters(x, n_clusters=N_CLUSTERS):
+    kmeans = KMeans(n_clusters=n_clusters, init='k-means++', random_state=42)
+    labels = kmeans.fit_predict(x)
+    print("KMeans clustering completed successfully.")
+
+    return kmeans, labels
+
+
+def cluster_profiles(data, labels):
+    """The data with a Cluster column, and the mean of each cluster."""
+    clustered = data.copy()
+    clustered['Cluster'] = labels
+
+    return clustered, clustered.groupby('Cluster').mean(numeric_only=True)
+
+
+def quality_scores(x, labels):
+    return {
+        'silhouette': silhouette_score(x, labels),
+        'davies_bouldin': davies_bouldin_score(x, labels),
+        'calinski_harabasz': calinski_harabasz_score(x, labels),
+    }
+
+
+def plot_clusters(data, kmeans, scaler):
+    """The two figures the script shows: segments, then segments with centroids."""
+    plt.figure(figsize=(10, 6))
+    plt.scatter(
+        data['Annual Income (k$)'],
+        data['Spending Score (1-100)'],
+        c=data['Cluster'],
+        cmap='viridis'
     )
-cluster_labels = kmeans.fit_predict(x)
-data['Cluster'] = cluster_labels
-print("KMeans clustering completed successfully.")
+    plt.xlabel('Annual Income')
+    plt.ylabel('Spending Score')
+    plt.title('Customer Segments')
+    plt.show()
 
-#print(f"\nClustered dataset:\n{data.head()}")
+    centroids = scaler.inverse_transform(kmeans.cluster_centers_)
 
-cluster_profiles = data.groupby('Cluster').mean(numeric_only=True)
-print(f"\nCluster profiles:\n{cluster_profiles}")
+    plt.figure(figsize=(10, 6))
+    plt.scatter(
+        data['Annual Income (k$)'],
+        data['Spending Score (1-100)'],
+        c=data['Cluster'],
+        cmap='viridis'
+    )
+    plt.scatter(centroids[:, 1], centroids[:, 2], s=300, marker='X')
+    plt.xlabel('Annual Income (k$)')
+    plt.ylabel('Spending Score (1-100)')
+    plt.title('Customer Segmentation using K-Means')
+    plt.show()
 
-# Visualizing the clusters
-plt.figure(figsize=(10,6))
+    return centroids
 
-plt.scatter(
-    data['Annual Income (k$)'],
-    data['Spending Score (1-100)'],
-    c=data['Cluster'],
-    cmap='viridis'
-)
 
-plt.xlabel('Annual Income')
-plt.ylabel('Spending Score')
-plt.title('Customer Segments')
+def main():
+    data = load_data()
+    scaler, x = scale_features(data)
 
-plt.show()
+    elbow_inertias(x)  # the elbow numbers; the plot itself is not shown
 
-centroids = scaler.inverse_transform(
-    kmeans.cluster_centers_
-)
+    kmeans, labels = fit_clusters(x)
+    data, profiles = cluster_profiles(data, labels)
 
-print(f"Centroids:\n{centroids}")
+    print(f"\nCluster profiles:\n{profiles}")
 
-pd.set_option('display.max_columns', None)
-print(cluster_profiles)
+    centroids = plot_clusters(data, kmeans, scaler)
+    print(f"Centroids:\n{centroids}")
 
-# Visualizing the clusters with centroids
-plt.figure(figsize=(10,6))
+    pd.set_option('display.max_columns', None)
+    print(profiles)
 
-plt.scatter(
-    data['Annual Income (k$)'],
-    data['Spending Score (1-100)'],
-    c=data['Cluster'],
-    cmap='viridis'
-)
+    data.to_csv(BASE_DIR / "Customer_Segmentation_Result.csv", index=False)
+    print("Clustered dataset saved to 'Customer_Segmentation_Result.csv'.")
 
-centroids = scaler.inverse_transform(kmeans.cluster_centers_)
+    scores = quality_scores(x, labels)
+    print(f"Silhouette Score: {scores['silhouette']:.4f}")
+    print(f"Davies-Bouldin Score: {scores['davies_bouldin']:.4f}")
+    print(f"Calinski-Harabasz Score: {scores['calinski_harabasz']:.4f}")
 
-plt.scatter(
-    centroids[:,1],
-    centroids[:,2],
-    s=300,
-    marker='X'
-)
 
-plt.xlabel('Annual Income (k$)')
-plt.ylabel('Spending Score (1-100)')
-plt.title('Customer Segmentation using K-Means')
-
-plt.show()
-
-# Saving the clustered dataset to a CSV file
-data.to_csv('Customer_Segmentation_Result.csv', index=False)
-print("Clustered dataset saved to 'Customer_Segmentation_Result.csv'.")
-
-# Calculating silhouette score
-silhouette_avg = silhouette_score(x, cluster_labels)
-print(f"Silhouette Score: {silhouette_avg:.4f}") # 0.4085
-
-# Calculating Davies-Bouldin score
-davies_bouldin_avg = davies_bouldin_score(x, cluster_labels)
-print(f"Davies-Bouldin Score: {davies_bouldin_avg:.4f}") # 0.8890
-
-# Calculating Calinski-Harabasz score
-calinski_harabasz_avg = calinski_harabasz_score(x, cluster_labels)
-print(f"Calinski-Harabasz Score: {calinski_harabasz_avg:.4f}") # 123.4187
+if __name__ == "__main__":
+    main()
